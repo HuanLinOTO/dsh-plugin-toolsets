@@ -1,19 +1,25 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { Scope } from '@deepseek-ai/dsh-scope'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import ToolRuntime, { defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import ToolsetsService from '../src/index.ts'
 
 async function setup(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt)
+  // 0.3.0 chain: SessionProjectionRegistry injects `sessionData`, so a data
+  // service must be mounted first (same order as upstream tools/scoped.spec.ts).
+  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(ToolsetsService)
   return ctx
 }
@@ -83,20 +89,20 @@ describe('toolsets composition (real ToolRuntime + SystemPrompt)', () => {
   it('catalog appears/disappears with registry state and reaches the prompt assembly', async () => {
     const ctx = await setup()
     try {
-      expect(ctx.tools.schemas().map(s => s.name)).toEqual([])
+      expect(ctx.tools.getAll().map(def => def.name)).toEqual([])
       const dispose = ctx.toolsets.register({
         name: 'demo',
         description: 'Use when demoing the toolsets plugin.',
         tools: [demoGreet],
       })
-      expect(ctx.tools.schemas().map(s => s.name)).toEqual(['get_tools'])
-      const schema = ctx.tools.schemas()[0]!
+      expect(ctx.tools.getAll().map(def => def.name)).toEqual(['get_tools'])
+      const schema = projectToolSchema(ctx.tools.getAll()[0]!, false)
       expect(schema.description).toContain('- demo: Use when demoing the toolsets plugin. (1 tool)')
       const prompt = await ctx.systemPrompt.assemble()
       expect(prompt.tools.map(t => t.name)).toEqual(['get_tools'])
 
       dispose()
-      expect(ctx.tools.schemas().map(s => s.name)).toEqual([])
+      expect(ctx.tools.getAll().map(def => def.name)).toEqual([])
     } finally {
       await ctx.fiber.dispose()
     }
@@ -119,10 +125,10 @@ describe('toolsets composition (real ToolRuntime + SystemPrompt)', () => {
         agent: execAgent(agent),
       })
       expect(result.isError).not.toBe(true)
-      const names = ctx.tools.schemas(agent).map(s => s.name).sort()
+      const names = ctx.tools.getAll(agent).map(def => def.name).sort()
       expect(names).toEqual(['demo_greet', 'get_tools'])
       // 其他 scope 不受影响：
-      expect(ctx.tools.schemas().map(s => s.name)).toEqual(['get_tools'])
+      expect(ctx.tools.getAll().map(def => def.name)).toEqual(['get_tools'])
       // 幂等：
       const again = await executeOne(ctx, {
         signal: new AbortController().signal,

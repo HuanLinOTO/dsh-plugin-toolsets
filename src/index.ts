@@ -97,7 +97,12 @@ export class ToolsetsService extends Service {
     }
     const alreadyActive = names.has(name)
     if (!alreadyActive) {
-      const visible = new Set(this.ownCtx.tools.schemas(agent as object).map(s => s.name))
+      // `getAll(agent)` lists the entries of the root registry that agent's scope
+      // selects. Under a native root that is every tool it can call directly;
+      // under a PTC root it is the program entry alone (`run_code`), so this
+      // collision check cannot see PTC program bindings. Accepted degradation:
+      // dsh 0.2.3 exposes no API to enumerate a PTC root's bindings.
+      const visible = new Set(this.ownCtx.tools.getAll(agent as object).map(def => def.name))
       const collisions = toolset.tools.filter(t => visible.has(t.name)).map(t => t.name)
       if (collisions.length > 0) {
         throw new Error(`toolsets: toolset "${name}" tool(s) ${collisions.map(n => `"${n}"`).join(', ')} already visible to this agent; refusing to shadow`)

@@ -47,8 +47,8 @@ function makeHarness(presetGlobalToolNames: string[] = []): Harness {
   const ctx = {
     tools: {
       register,
-      schemas(): { name: string }[] {
-        return registered.map(r => ({ name: r.def.name }))
+      getAll(): ToolDefinition[] {
+        return registered.map(r => r.def)
       },
     },
     effect(fn: () => (() => void) | void, _label?: string): () => void {
